@@ -1,11 +1,10 @@
 # Setup — pointing Gemini CLI at your assessment key
 
-You've been given a personal API key and a base URL in your invitation email. All of your
-AI usage for this assessment must go through them — that's how we observe your session, and
-it's also what keeps the assessment fair for everyone.
+You've been given a personal API key and a base URL in your invitation email. 
 
 Your key has a budget and a time window (it expires ~6 hours after you start). You won't hit
-the budget doing normal work; it's just there so a runaway loop can't cost anyone a fortune.
+the budget doing normal work; it's just there so a runaway loop can't cost anyone a fortune. 
+Incase you hit it, feel free to drop an email for a new key.
 
 > **Important:** the gateway serves one model — **`gemini-4-hydrogen`**. You must run the CLI
 > with that model (the commands below do this). Any other model name will return a 404.
@@ -35,8 +34,7 @@ flag is what guarantees it — don't skip it):
 gemini -m gemini-4-hydrogen
 ```
 
-and start working. The CLI will read the repo, let you edit files, run commands, and iterate —
-all routed through your key.
+and start working.
 
 ## 3. Sanity check
 
