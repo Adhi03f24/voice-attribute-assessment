@@ -56,6 +56,16 @@ Use it however you'd actually work.
 - **A second attribute** — add one of the other two.
 - **Eval harness** — a script that runs your model against a public dataset (e.g. Mozilla Common Voice) and prints accuracy + confidence calibration.
 
+## Submitting your work
+
+When your window is up — or you're done — send us where you got to:
+
+1. **Put your code in your own repo.** Hit **"Use this template"** on this repo to spin up your own copy, and commit as you go — we read the history, not just the final state. (A fork works too.)
+2. **Add a short writeup** — a `SUBMISSION.md`, or a section in your README — covering: which attribute you picked and why, the key decisions and tradeoffs you made, what you'd do with more time, and how to run it.
+3. **Reply to your invitation email** with the repo link. Public is easiest; if you'd rather keep it private, just say so in your reply and we'll arrange access.
+
+No need to "finish" — send us what you have. Submit before your 6-hour window closes.
+
 ## What's here
 
 ```
