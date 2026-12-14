@@ -1,16 +1,16 @@
 # Caller Attribute Inference — Dialflo Engineering Assessment
 
-Thanks for taking the time. This is a **hands-on, AI-assisted build**. We care far more about *how you think, how fast you move, and how deep you go* than about a finished, polished product. **It's completely fine not to "finish"** — we're measuring speed and depth, not completion.
+Thanks for taking the time. This is a **hands-on, AI-assisted build**.
 
 ---
 
 ## Background
 
-We build voice AI agents that handle inbound and outbound calls. To personalize an interaction, our agents need to infer **caller attributes from audio alone**, with no prior data about the contact. Your task is a backend service that takes caller audio and returns an estimated attribute, with a confidence score.
+To personalize a voice AI call, our agents need to infer **caller attributes from audio alone**, with no prior data about the contact. Your task is a backend service that takes caller audio and returns an estimated attribute, with a confidence score.
 
 ## Your task
 
-**Pick ONE** of these to implement well — your choice itself tells us how you think:
+**Pick ONE** of these to implement well:
 
 1. **Gender** — `male | female | unknown`
 2. **Age bracket** — `18-30 | 31-45 | 46-60 | 60+ | unknown`
@@ -84,6 +84,6 @@ uvicorn app.main:app --reload       # on :8000
 
 ## A note
 
-**Use the provided key** (see `SETUP.md`) for your AI usage — it's how we keep the assessment consistent for everyone.
+**Use the provided key** (see `SETUP.md`) for your AI usage.
 
 Good luck, and have fun with it.
