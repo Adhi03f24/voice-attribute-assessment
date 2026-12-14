@@ -1,4 +1,4 @@
-# Setup — pointing Gemini CLI at your assessment key
+# Setup: pointing Gemini CLI at your assessment key
 
 You've been given a personal API key and a base URL in your invitation email. 
 
