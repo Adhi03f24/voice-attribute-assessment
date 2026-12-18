@@ -96,33 +96,36 @@ Good luck, and have fun with it.
 
 ## Implementation Notes
 
+> See [`DOCUMENTATION.md`](./DOCUMENTATION.md) for the complete architecture, API schemas, privacy/security controls, forensic DSP pipeline, and multilingual benchmarks.
+
 ### Implemented Attributes
-- **Gender** (`male | female | unknown`) & **Age Bracket** (`18-30 | 31-45 | 46-60 | 60+ | unknown`): Single-pass inference via audEERING's public 6-layer `wav2vec2-large-robust-6-ft-age-gender` ONNX model (`doi:10.5281/zenodo.7761387`), dynamically quantized on `MatMul` layers to INT8 (`~129 MB`) on up to `4.5s` of VAD-selected active speech. Age regression outputs are mapped to brackets with Gaussian CDF confidence calibration (`σ = 7.5`).
-- **Language** (`en | hi | ta | te | ml | kn | bn | mr | gu | pa | ur | or | es | fr | de | ar | zh | ja | pt | ru | ... | unknown`, parallel): `onnx-community/whisper-tiny` INT8 ONNX encoder + single-step decoder (`~42 MB`, trained on 680k hrs of noisy/accented multilingual speech across 99 languages) paired with `altslate/indic-spoken-lid-small` INT8 ONNX (`~23 MB`, `~25 ms`, 13 Indian languages incl. Odia `or` + `en`) as a Stage-2 Indic refiner, running in parallel (`ThreadPoolExecutor` with `session.intra_op.allow_spinning=0` and thread-split `intra_op_num_threads` to prevent OpenMP spin contention in Docker).
-- **Real-Time Streaming (`WS /ws/analyze`) & Live UI Mode:** Accepts live binary `int16` PCM chunks in a bounded 10-second in-RAM ring buffer (`25 MB` stream cap), emitting progressive `gender`, `age_bracket`, `language`, `confidence`, and `audio_quality` updates every `~1.0 s` (`is_final: true` on `{"type": "stop"}`). Toggle **Live** inside the Mic Capture card in the Studio UI to stream chunks live while preserving full local WAV replay.
+- **Gender** (`male | female | unknown`) & **Age Bracket** (`18-30 | 31-45 | 46-60 | 60+ | unknown`): Single-pass inference via audEERING's public 6-layer `wav2vec2-large-robust-6-ft-age-gender` ONNX model (`doi:10.5281/zenodo.7761387`), dynamically quantized on `MatMul` layers to INT8 (`~129 MB`) on up to `5.0 s` of VAD-selected active speech. Gender uses cross-modal `F0` pitch corroboration; age uses Gaussian CDF calibration (`σ = 7.5`) and strictly abstains to `"unknown"` on `degraded` audio, weak harmonics, or `< 0.58` confidence.
+- **Language** (`en | hi | ta | te | ml | kn | bn | mr | gu | pa | ur | or | es | fr | de | ar | zh | ja | pt | ru | ... | unknown`, parallel): `onnx-community/whisper-tiny` (`MatMul`-INT8 encoder + INT8 decoder, `~48 MB`) paired with `altslate/indic-spoken-lid-small` INT8 ONNX (`~23 MB`, `~25 ms`, 13 Indian languages incl. Odia `or` + `en`) as a Stage-2 Indic refiner, with `<|nocaptions|>` and top-1 vs. top-2 margin (`>= 0.15`) gating. Runs in parallel (`ThreadPoolExecutor` with `session.intra_op.allow_spinning=0`).
+- **Real-Time Streaming (`WS /ws/analyze`) & Live UI Mode:** Accepts live binary `int16` PCM chunks in a bounded 10-second in-RAM ring buffer (`25 MB` stream cap), emitting progressive `gender`, `age_bracket`, `language`, `confidence`, and `audio_quality` updates every `~1.0 s` (`is_final: true` on `{"type": "stop"}`). Toggle **Live** inside the Mic Capture card in the Studio UI (`AudioWorkletNode` capture) to stream chunks live while preserving full local WAV replay.
 - **Accent:** Deferred outside the initial MVP to protect the `< 500 ms` CPU latency budget (future path: conditional English accent classifier).
 
 ### Measured Latency Benchmarks (CPU, Linux Docker & Host)
-| Input Type | Decode | VAD + Quality | Parallel Inference (`w2v2_INT8` + `Whisper-tiny_INT8`) | Total `processing_ms` |
+| Input Type | Decode | VAD + Quality + Forensics | Parallel Inference (`w2v2_INT8` + `Whisper-tiny_INT8`) | Total `processing_ms` |
 | :--- | :--- | :--- | :--- | :--- |
-| **Studio UI Mic (`16 kHz` WAV)** | `~1 ms` | `~30 ms` | `~300–350 ms` | **`~335–385 ms`** |
-| **5.5s Clean WAV** (`16 kHz`) | `~1 ms` | `~30 ms` | `~300–350 ms` | **`~335–385 ms`** |
-| **5.7s WebM/Opus** (`ffmpeg pipe`) | `~90–140 ms` | `~30 ms` | `~300–350 ms` | **`~430–490 ms`** |
+| **Studio UI Mic (`48 kHz` WAV)** | `~1–8 ms` | `~35 ms` | `~300–350 ms` | **`~340–415 ms`** |
+| **5.5s Clean WAV** (`16 kHz`) | `~1 ms` | `~35 ms` | `~300–350 ms` | **`~350–430 ms`** |
+| **5.7s WebM/Opus** (`ffmpeg pipe`) | `~90–140 ms` | `~35 ms` | `~300–350 ms` | **`~430–490 ms`** |
 | **Non-speech (Tone / Fan Noise)** | `~1–120 ms` | `~35 ms` | `0 ms` (VAD gated) | **`~40–170 ms`** |
 
-### In-RAM Privacy Guarantee (Zero Disk Persistence)
+### In-RAM Privacy & Security Controls
 - FastAPI/Starlette's default `UploadFile` (`request.form()`) uses `SpooledTemporaryFile(max_size=1MB)`, which spills uploads `> 1 MB` to temporary disk storage.
-- `POST /analyze` bypasses `request.form()` and `UploadFile` completely, streaming `multipart/form-data` (or raw `audio/*`) directly through `python-multipart`'s `FormParser` into an in-memory `_InMemoryFile` (`bytearray`) up to **25 MB** (returning HTTP `413` if exceeded).
-- Decoding uses `soundfile` on `io.BytesIO(raw)` with an `ffmpeg` `pipe:0 -> pipe:1` fallback for compressed/browser codecs (`webm/opus`, `mp3`, `m4a`). No temporary audio files are ever created, audio buffers are deleted immediately after inference, and logs + `Server-Timing` headers contain only per-stage latency telemetry (`decode_ms`, `quality_ms`, `vad_ms`, `denoise_ms`, `gender_age_ms`, `language_ms`) and non-PII prediction labels.
+- `POST /analyze` bypasses `request.form()` and `UploadFile` completely, streaming `multipart/form-data` (prioritizing field `"audio"`) or raw `audio/*` directly through `python-multipart` (`0.0.20`) `FormParser` into an in-memory `_InMemoryFile` (`bytearray`) up to **25 MB** (returning HTTP `413` if exceeded).
+- Decoding uses `soundfile` on `io.BytesIO(raw)` with an `ffmpeg` `pipe:0 -> pipe:1` (`-t 15`) fallback and `4000–192000 Hz` sample-rate validation. Audio buffers are deleted immediately after inference, `WS /ws/analyze` enforces same-origin validation, HTTP responses include security headers + CSP on `/`, and logs + `Server-Timing` headers contain only non-PII metrics and labels.
 
-### Non-Speech Rejection, Voice Separation & Quality Gating
-- **Silero VAD ONNX + Spectral Tonality Gate:** Rejects silence, pure tones/beeps, and modulated fan/room noise with `< 0.45s` of speech (`audio_quality="insufficient"`, all predictions `"unknown"` at `0.0` confidence).
-- **In-RAM Voice Separation:** When `audio_quality == "degraded"` (SNR `< 22 dB`, clipping, or short speech), applies a fast STFT Wiener spectral-floor filter (`~17 ms`) to suppress stationary fan/background noise while preserving vocal formants, plus conservative confidence attenuation (`0.85x`). Clean `"good"` clips skip denoising (`0 ms` overhead).
+### Non-Speech Rejection, Forensics & Quality Gating
+- **Silero VAD ONNX + Spectral & Syllabic Gates:** Rejects silence, pure tones/beeps, and modulated fan/room noise with `< 0.45 s` of VAD speech or lacking `2.5–8.5 Hz` syllabic modulation / voiced harmonics (`audio_quality="insufficient"`, all predictions `"unknown"` at `0.0` confidence).
+- **Foreground Isolation & Conditional Denoising:** Filters distant quiet chatter (`< 0.15 * p85` RMS) when multi-speaker energy is detected. Marks `audio_quality == "degraded"` when `SNR < 18.0 dB`, speech `< 0.8 s`, or clipping `>= 0.5%`, and `denoise_speech()` runs only when `SNR < 13.0 dB` (gentle STFT Wiener filter; `0 ms` overhead on clean/mild clips).
 
 ### Running Tests, Eval Harness & Docker
 
 ```bash
-# Run unit, contract, latency (<500ms), and >1MB zero-disk-write privacy tests
+# Run unit, contract, latency (<500ms), security, WebSocket, and >1MB zero-disk-write tests
+# (Sample-dependent tests skip automatically via @pytest.mark.skipif when samples/ has no audio files)
 pytest -v
 
 # Run the offline evaluation harness on labeled clips (CSV/TSV or Common Voice validated.tsv)
