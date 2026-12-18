@@ -43,7 +43,7 @@ voice-attribute-assessment-main/
 ├── Dockerfile               # python:3.12-slim + ffmpeg + layer-cached public ONNX weights
 ├── docker-compose.yml       # Service definition with model_cache volume on port 8000
 ├── requirements.txt         # Pinned runtime & test dependencies (incl. python-multipart==0.0.20)
-├── README.md                # Assessment prompt, benchmark summary, and quickstart commands
+├── README.md                # Project overview, API summary, benchmarks, and quickstart commands
 ├── plan.md                  # Phased engineering & optimization plan
 └── DOCUMENTATION.md         # Full technical documentation (this file)
 ```
