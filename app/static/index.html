@@ -1,0 +1,1529 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Caller Attribute Inference</title>
+  <style>
+    :root {
+      --bg: #090a0c;
+      --surface: #121418;
+      --surface-2: #171a20;
+      --well: #0c0e11;
+      --border: rgba(255, 255, 255, 0.08);
+      --border-strong: rgba(255, 255, 255, 0.16);
+      --text: #f3f4f6;
+      --muted: #8b929e;
+      --dim: #555c68;
+      --accent: #e59a38;
+      --accent-soft: rgba(229, 154, 56, 0.14);
+      --good: #34d399;
+      --good-soft: rgba(52, 211, 153, 0.12);
+      --degraded: #fbbf24;
+      --degraded-soft: rgba(251, 191, 36, 0.12);
+      --insufficient: #f87171;
+      --insufficient-soft: rgba(248, 113, 113, 0.12);
+      --ease-studio: cubic-bezier(0.22, 1, 0.36, 1);
+      --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --sans: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+
+    * { box-sizing: border-box; }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      background:
+        radial-gradient(1200px 500px at 50% -15%, rgba(229, 154, 56, 0.06), transparent 60%),
+        var(--bg);
+      color: var(--text);
+      font-family: var(--sans);
+      display: flex;
+      justify-content: center;
+      padding: 2.25rem 1.25rem 3rem;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .studio {
+      width: 100%;
+      max-width: 780px;
+      display: flex;
+      flex-direction: column;
+      gap: 1rem;
+    }
+
+    /* Header */
+    .topbar {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 1rem;
+      flex-wrap: wrap;
+      padding-bottom: 0.35rem;
+    }
+
+    .brand {
+      display: flex;
+      flex-direction: column;
+      gap: 0.35rem;
+    }
+
+    .eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      font-family: var(--mono);
+      font-size: 0.68rem;
+      letter-spacing: 0.12em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .eyebrow-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 50%;
+      background: var(--good);
+      box-shadow: 0 0 0 3px rgba(52, 211, 153, 0.14);
+    }
+
+    h1 {
+      margin: 0;
+      font-size: 1.45rem;
+      font-weight: 650;
+      letter-spacing: -0.02em;
+      color: var(--text);
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.45rem;
+      padding: 0.35rem 0.7rem;
+      border-radius: 999px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      color: var(--muted);
+      transition: border-color 220ms var(--ease-studio), color 220ms var(--ease-studio);
+    }
+
+    .status-pill.busy {
+      color: var(--accent);
+      border-color: rgba(229, 154, 56, 0.4);
+    }
+
+    .status-pill.rec {
+      color: var(--insufficient);
+      border-color: rgba(248, 113, 113, 0.45);
+    }
+
+    /* Studio Panels */
+    .panel {
+      background: linear-gradient(180deg, var(--surface) 0%, #0f1115 100%);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      box-shadow:
+        inset 0 1px 0 rgba(255, 255, 255, 0.045),
+        0 18px 40px -24px rgba(0, 0, 0, 0.85);
+      padding: 1.15rem;
+    }
+
+    /* Input Deck: Record + Dropzone */
+    .deck {
+      display: grid;
+      grid-template-columns: 1.15fr 0.85fr;
+      gap: 1rem;
+    }
+
+    @media (max-width: 660px) {
+      .deck { grid-template-columns: 1fr; }
+    }
+
+    .subpanel {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 1rem;
+      display: flex;
+      flex-direction: column;
+      justify-content: space-between;
+      gap: 0.85rem;
+      transition: border-color 220ms var(--ease-studio), background 220ms var(--ease-studio), transform 180ms var(--ease-studio);
+    }
+
+    .subpanel-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .subpanel-label {
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      letter-spacing: 0.09em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .timer {
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+      letter-spacing: 0.04em;
+    }
+
+    .timer.live { color: var(--insufficient); }
+
+    .head-right {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.65rem;
+    }
+
+    .live-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.35rem;
+      padding: 0.16rem 0.45rem 0.16rem 0.35rem;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: var(--muted);
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 180ms ease, color 180ms ease, background 180ms ease;
+    }
+
+    .live-toggle:hover { border-color: var(--border-strong); color: var(--text); }
+
+    .live-toggle input {
+      appearance: none;
+      width: 22px;
+      height: 12px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.14);
+      position: relative;
+      cursor: pointer;
+      transition: background 180ms ease;
+    }
+
+    .live-toggle input::after {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--muted);
+      transition: transform 180ms var(--ease-studio), background 180ms ease;
+    }
+
+    .live-toggle input:checked {
+      background: var(--accent-soft);
+    }
+
+    .live-toggle input:checked::after {
+      transform: translateX(10px);
+      background: var(--accent);
+    }
+
+    .live-toggle:has(input:checked) {
+      border-color: rgba(229, 154, 56, 0.45);
+      color: var(--accent);
+    }
+
+    .live-toggle input:disabled { opacity: 0.5; cursor: not-allowed; }
+
+    /* Live Voice Equalizer Bars */
+    .eq-stage {
+      height: 58px;
+      background: rgba(255, 255, 255, 0.015);
+      border: 1px solid rgba(255, 255, 255, 0.04);
+      border-radius: 8px;
+      padding: 0.5rem 0.6rem;
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 3px;
+      overflow: hidden;
+    }
+
+    .eq-bar {
+      flex: 1;
+      height: 8%;
+      min-height: 3px;
+      border-radius: 2px;
+      background: rgba(255, 255, 255, 0.14);
+      transition: height 70ms linear, background-color 180ms ease;
+      transform-origin: bottom;
+    }
+
+    .eq-stage.recording .eq-bar {
+      background: linear-gradient(180deg, #f3b155 0%, #d97724 100%);
+    }
+
+    .eq-stage.analyzing .eq-bar {
+      background: rgba(229, 154, 56, 0.45);
+      animation: studioScan 1.1s ease-in-out infinite;
+    }
+
+    @keyframes studioScan {
+      0%, 100% { opacity: 0.35; }
+      50% { opacity: 0.95; }
+    }
+
+    /* Tactile Record Button */
+    .rec-btn {
+      width: 100%;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: var(--surface-2);
+      color: var(--text);
+      border-radius: 9px;
+      padding: 0.72rem 1rem;
+      font-family: var(--sans);
+      font-size: 0.9rem;
+      font-weight: 600;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.55rem;
+      cursor: pointer;
+      transition:
+        transform 140ms var(--ease-studio),
+        background 200ms var(--ease-studio),
+        border-color 200ms var(--ease-studio),
+        box-shadow 200ms var(--ease-studio);
+    }
+
+    .rec-btn:hover:not(:disabled) {
+      background: #1f232b;
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .rec-btn:active:not(:disabled) {
+      transform: translateY(0) scale(0.985);
+    }
+
+    .rec-btn:disabled {
+      opacity: 0.48;
+      cursor: not-allowed;
+    }
+
+    .rec-btn .rec-dot {
+      width: 9px;
+      height: 9px;
+      border-radius: 50%;
+      background: var(--insufficient);
+      transition: transform 200ms var(--ease-studio), border-radius 200ms var(--ease-studio);
+    }
+
+    .rec-btn.recording {
+      background: rgba(248, 113, 113, 0.12);
+      border-color: rgba(248, 113, 113, 0.45);
+      color: #fecaca;
+    }
+
+    .rec-btn.recording .rec-dot {
+      border-radius: 2px;
+      transform: scale(0.92);
+      animation: pulseRec 1.2s ease-in-out infinite;
+    }
+
+    @keyframes pulseRec {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.45; }
+    }
+
+    /* Drag & Drop Bay */
+    .dropzone {
+      position: relative;
+      cursor: pointer;
+      border: 1px dashed rgba(255, 255, 255, 0.15);
+      text-align: center;
+      align-items: center;
+      justify-content: center;
+      min-height: 162px;
+    }
+
+    .dropzone:hover {
+      border-color: rgba(229, 154, 56, 0.55);
+      background: #101216;
+    }
+
+    .dropzone.drag-over {
+      border-style: solid;
+      border-color: var(--accent);
+      background: rgba(229, 154, 56, 0.06);
+      transform: scale(1.01);
+    }
+
+    .dropzone input[type="file"] { display: none; }
+
+    .drop-icon {
+      width: 34px;
+      height: 34px;
+      border-radius: 8px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px solid var(--border);
+      display: grid;
+      place-items: center;
+      color: var(--muted);
+      transition: color 200ms var(--ease-studio), border-color 200ms var(--ease-studio), transform 200ms var(--ease-studio);
+    }
+
+    .dropzone:hover .drop-icon,
+    .dropzone.drag-over .drop-icon {
+      color: var(--accent);
+      border-color: rgba(229, 154, 56, 0.35);
+      transform: translateY(-2px);
+    }
+
+    .drop-title {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+      margin-top: 0.1rem;
+    }
+
+    .drop-sub {
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      color: var(--muted);
+      line-height: 1.45;
+    }
+
+    .file-chip {
+      max-width: 100%;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+      background: rgba(255, 255, 255, 0.05);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    /* Replay Bar */
+    .replay-bar {
+      margin-top: 0.9rem;
+      padding: 0.65rem 0.85rem;
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      gap: 0.75rem;
+      animation: fadeSlideIn 260ms var(--ease-studio);
+    }
+
+    .replay-bar[hidden] { display: none; }
+
+    .play-btn {
+      width: 34px;
+      height: 34px;
+      flex-shrink: 0;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface-2);
+      color: var(--text);
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      transition: transform 130ms var(--ease-studio), border-color 180ms ease, background 180ms ease;
+    }
+
+    .play-btn:hover {
+      border-color: var(--accent);
+      color: var(--accent);
+      transform: scale(1.04);
+    }
+
+    .play-btn:active { transform: scale(0.96); }
+
+    .scrub-wrap {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 0.28rem;
+      min-width: 0;
+    }
+
+    .scrub-meta {
+      display: flex;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      color: var(--muted);
+    }
+
+    .scrub-meta .clip-name {
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      max-width: 240px;
+    }
+
+    .scrub-track {
+      position: relative;
+      height: 6px;
+      background: rgba(255, 255, 255, 0.07);
+      border-radius: 999px;
+      cursor: pointer;
+      overflow: hidden;
+    }
+
+    .scrub-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--accent);
+      border-radius: 999px;
+      transition: width 60ms linear;
+    }
+
+    /* Results Console */
+    .results-panel {
+      display: flex;
+      flex-direction: column;
+      gap: 1.05rem;
+      animation: fadeSlideIn 320ms var(--ease-studio);
+    }
+
+    .results-panel[hidden] { display: none; }
+
+    @keyframes fadeSlideIn {
+      from { opacity: 0; transform: translateY(8px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+
+    .results-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.75rem;
+      flex-wrap: wrap;
+      padding-bottom: 0.85rem;
+      border-bottom: 1px solid var(--border);
+    }
+
+    .quality-wrap {
+      display: inline-flex;
+      align-items: center;
+      gap: 0.5rem;
+      padding: 0.3rem 0.65rem;
+      border-radius: 999px;
+      font-family: var(--mono);
+      font-size: 0.73rem;
+      font-weight: 600;
+      text-transform: uppercase;
+      letter-spacing: 0.06em;
+      border: 1px solid transparent;
+    }
+
+    .quality-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+    }
+
+    .quality-wrap.good {
+      background: var(--good-soft);
+      border-color: rgba(52, 211, 153, 0.28);
+      color: var(--good);
+    }
+    .quality-wrap.good .quality-dot { background: var(--good); }
+
+    .quality-wrap.degraded {
+      background: var(--degraded-soft);
+      border-color: rgba(251, 191, 36, 0.28);
+      color: var(--degraded);
+    }
+    .quality-wrap.degraded .quality-dot { background: var(--degraded); }
+
+    .quality-wrap.insufficient {
+      background: var(--insufficient-soft);
+      border-color: rgba(248, 113, 113, 0.28);
+      color: var(--insufficient);
+    }
+    .quality-wrap.insufficient .quality-dot { background: var(--insufficient); }
+
+    .telemetry {
+      display: flex;
+      align-items: center;
+      gap: 0.85rem;
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      color: var(--muted);
+      font-variant-numeric: tabular-nums;
+    }
+
+    .telemetry strong { color: var(--text); font-weight: 600; }
+
+    /* Attribute Cards */
+    .attr-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 0.85rem;
+    }
+
+    @media (max-width: 660px) {
+      .attr-grid { grid-template-columns: 1fr; }
+    }
+
+    .attr-card {
+      background: var(--well);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 0.9rem 0.95rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+      transition: border-color 200ms var(--ease-studio), transform 200ms var(--ease-studio);
+    }
+
+    .attr-card:hover {
+      border-color: var(--border-strong);
+      transform: translateY(-1px);
+    }
+
+    .attr-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 0.69rem;
+      letter-spacing: 0.08em;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .attr-pct {
+      color: var(--text);
+      font-weight: 600;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .attr-main {
+      display: flex;
+      align-items: baseline;
+      gap: 0.45rem;
+      min-height: 1.65rem;
+    }
+
+    .attr-value {
+      font-size: 1.12rem;
+      font-weight: 650;
+      letter-spacing: -0.01em;
+      color: var(--text);
+    }
+
+    .attr-value.is-unknown {
+      color: var(--dim);
+      font-weight: 500;
+    }
+
+    .iso-chip {
+      font-family: var(--mono);
+      font-size: 0.66rem;
+      padding: 0.1rem 0.36rem;
+      border-radius: 4px;
+      background: rgba(255, 255, 255, 0.06);
+      color: var(--muted);
+      text-transform: uppercase;
+    }
+
+    .iso-chip[hidden] { display: none; }
+
+    .meter-track {
+      height: 5px;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 999px;
+      overflow: hidden;
+    }
+
+    .meter-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      background: linear-gradient(90deg, #c97f24 0%, #f0b254 100%);
+      transition: width 520ms var(--ease-studio);
+    }
+
+    /* Raw JSON Accordion */
+    .json-section {
+      border-top: 1px solid var(--border);
+      padding-top: 0.75rem;
+      display: flex;
+      flex-direction: column;
+      gap: 0.6rem;
+    }
+
+    .json-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 0.5rem;
+    }
+
+    .json-toggle {
+      border: none;
+      background: transparent;
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.74rem;
+      padding: 0.25rem 0;
+      display: inline-flex;
+      align-items: center;
+      gap: 0.4rem;
+      cursor: pointer;
+      transition: color 180ms ease;
+    }
+
+    .json-toggle:hover { color: var(--text); }
+
+    .json-toggle svg {
+      transition: transform 220ms var(--ease-studio);
+    }
+
+    .json-toggle[aria-expanded="true"] svg {
+      transform: rotate(90deg);
+    }
+
+    .copy-btn {
+      border: 1px solid var(--border);
+      background: var(--well);
+      color: var(--muted);
+      font-family: var(--mono);
+      font-size: 0.7rem;
+      padding: 0.25rem 0.55rem;
+      border-radius: 6px;
+      cursor: pointer;
+      transition: border-color 180ms ease, color 180ms ease;
+    }
+
+    .copy-btn:hover { border-color: var(--border-strong); color: var(--text); }
+    .copy-btn[hidden] { display: none; }
+
+    .json-pre {
+      margin: 0;
+      padding: 0.85rem 0.95rem;
+      border-radius: 9px;
+      background: var(--well);
+      border: 1px solid var(--border);
+      font-family: var(--mono);
+      font-size: 0.75rem;
+      line-height: 1.5;
+      color: #cbd5e1;
+      overflow-x: auto;
+      animation: fadeSlideIn 200ms var(--ease-studio);
+    }
+
+    .json-pre[hidden] { display: none; }
+
+    /* Footer */
+    .privacy-foot {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 0.45rem;
+      font-family: var(--mono);
+      font-size: 0.71rem;
+      color: var(--dim);
+      text-align: center;
+      padding-top: 0.25rem;
+    }
+  </style>
+</head>
+<body>
+  <main class="studio">
+    <header class="topbar">
+      <div class="brand">
+        <span class="eyebrow"><span class="eyebrow-dot"></span>IN-RAM VOICE ANALYZER</span>
+        <h1>Caller Attribute Inference</h1>
+      </div>
+      <div id="statusPill" class="status-pill">Ready</div>
+    </header>
+
+    <section class="panel">
+      <div class="deck">
+        <!-- Live Mic Studio Deck -->
+        <div class="subpanel">
+          <div class="subpanel-head">
+            <span class="subpanel-label">Mic Capture</span>
+            <div class="head-right">
+              <label class="live-toggle" title="Stream live updates every ~1s over WebSocket">
+                <input id="liveModeToggle" type="checkbox" />
+                <span>Live</span>
+              </label>
+              <span id="timerText" class="timer">00:00.0</span>
+            </div>
+          </div>
+          <div id="eqStage" class="eq-stage" aria-hidden="true"></div>
+          <button id="recordBtn" class="rec-btn" type="button">
+            <span class="rec-dot"></span>
+            <span id="recordBtnLabel">Start Recording</span>
+          </button>
+        </div>
+
+        <!-- Drag & Drop Audio Bay -->
+        <label id="dropzone" class="subpanel dropzone" for="fileInput">
+          <input id="fileInput" type="file" accept="audio/*,.wav,.mp3,.webm,.ogg,.m4a" />
+          <div class="drop-icon">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+              <polyline points="17 8 12 3 7 8" />
+              <line x1="12" y1="3" x2="12" y2="15" />
+            </svg>
+          </div>
+          <div class="drop-title">Drop audio file or click to browse</div>
+          <div class="drop-sub">WAV &middot; MP3 &middot; WEBM &middot; OGG &middot; M4A &le; 25 MB</div>
+          <div id="fileChip" class="file-chip" hidden></div>
+        </label>
+      </div>
+
+      <!-- Studio Replay Bar -->
+      <div id="replayBar" class="replay-bar" hidden>
+        <button id="playBtn" class="play-btn" type="button" aria-label="Play or pause audio">
+          <svg id="playIcon" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
+            <polygon points="6 3 20 12 6 21 6 3"></polygon>
+          </svg>
+        </button>
+        <div class="scrub-wrap">
+          <div class="scrub-meta">
+            <span id="clipName" class="clip-name">recording.webm</span>
+            <span id="replayTime">0:00 / 0:00</span>
+          </div>
+          <div id="scrubTrack" class="scrub-track">
+            <div id="scrubFill" class="scrub-fill"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="resultsPanel" class="panel results-panel" hidden>
+      <div class="results-head">
+        <div id="qualityBadge" class="quality-wrap insufficient">
+          <span class="quality-dot"></span>
+          <span id="qualityText">insufficient</span>
+        </div>
+        <div class="telemetry">
+          <span>Processing <strong id="latencyVal">0 ms</strong></span>
+          <span>ID <strong id="contactShort">-</strong></span>
+        </div>
+      </div>
+
+      <div class="attr-grid">
+        <div class="attr-card">
+          <div class="attr-top">
+            <span>Gender</span>
+            <span id="genderPct" class="attr-pct">0%</span>
+          </div>
+          <div class="attr-main">
+            <span id="genderVal" class="attr-value is-unknown">Unknown</span>
+          </div>
+          <div class="meter-track"><div id="genderBar" class="meter-fill"></div></div>
+        </div>
+
+        <div class="attr-card">
+          <div class="attr-top">
+            <span>Age Bracket</span>
+            <span id="agePct" class="attr-pct">0%</span>
+          </div>
+          <div class="attr-main">
+            <span id="ageVal" class="attr-value is-unknown">Unknown</span>
+          </div>
+          <div class="meter-track"><div id="ageBar" class="meter-fill"></div></div>
+        </div>
+
+        <div class="attr-card">
+          <div class="attr-top">
+            <span>Language</span>
+            <span id="langPct" class="attr-pct">0%</span>
+          </div>
+          <div class="attr-main">
+            <span id="langVal" class="attr-value is-unknown">Unknown</span>
+            <span id="langIso" class="iso-chip" hidden></span>
+          </div>
+          <div class="meter-track"><div id="langBar" class="meter-fill"></div></div>
+        </div>
+      </div>
+
+      <div class="json-section">
+        <div class="json-bar">
+          <button id="jsonToggle" class="json-toggle" type="button" aria-expanded="false">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+              <polyline points="9 18 15 12 9 6"></polyline>
+            </svg>
+            <span>Raw JSON Response</span>
+          </button>
+          <button id="copyJsonBtn" class="copy-btn" type="button" hidden>Copy JSON</button>
+        </div>
+        <pre id="jsonPre" class="json-pre" hidden></pre>
+      </div>
+    </section>
+
+    <footer class="privacy-foot">
+      <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="3" y="11" width="18" height="11" rx="2" ry="2"></rect>
+        <path d="M7 11V7a5 5 0 0 1 10 0v4"></path>
+      </svg>
+      <span>RAM-only processing &mdash; audio never touches disk or logs.</span>
+    </footer>
+  </main>
+
+  <script>
+    const BAR_COUNT = 32;
+    const eqStage = document.getElementById("eqStage");
+    const eqBars = [];
+    for (let i = 0; i < BAR_COUNT; i++) {
+      const bar = document.createElement("div");
+      bar.className = "eq-bar";
+      eqStage.appendChild(bar);
+      eqBars.push(bar);
+    }
+
+    const statusPill = document.getElementById("statusPill");
+    const timerText = document.getElementById("timerText");
+    const recordBtn = document.getElementById("recordBtn");
+    const recordBtnLabel = document.getElementById("recordBtnLabel");
+    const dropzone = document.getElementById("dropzone");
+    const fileInput = document.getElementById("fileInput");
+    const fileChip = document.getElementById("fileChip");
+
+    const replayBar = document.getElementById("replayBar");
+    const playBtn = document.getElementById("playBtn");
+    const playIcon = document.getElementById("playIcon");
+    const clipName = document.getElementById("clipName");
+    const replayTime = document.getElementById("replayTime");
+    const scrubTrack = document.getElementById("scrubTrack");
+    const scrubFill = document.getElementById("scrubFill");
+
+    const resultsPanel = document.getElementById("resultsPanel");
+    const jsonToggle = document.getElementById("jsonToggle");
+    const jsonPre = document.getElementById("jsonPre");
+    const copyJsonBtn = document.getElementById("copyJsonBtn");
+
+    let mediaRecorder = null;
+    let recordedChunks = [];
+    let pcmChunks = [];
+    let workletNode = null;
+    let workletSource = null;
+    let workletSink = null;
+    let pcmSampleRate = 48000;
+    let useWavCapture = false;
+    let activeStream = null;
+    let audioCtx = null;
+    let rafId = null;
+    let timerId = null;
+    let startedAt = 0;
+
+    const WORKLET_CODE = `
+      class PcmCaptureProcessor extends AudioWorkletProcessor {
+        process(inputs) {
+          const input = inputs[0];
+          if (!input || input.length === 0 || !input[0] || input[0].length === 0) {
+            return true;
+          }
+          const chCount = input.length;
+          const len = input[0].length;
+          const mono = new Float32Array(len);
+          if (chCount === 1) {
+            mono.set(input[0]);
+          } else {
+            for (let c = 0; c < chCount; c++) {
+              const ch = input[c];
+              for (let i = 0; i < len; i++) mono[i] += ch[i];
+            }
+            const inv = 1 / chCount;
+            for (let i = 0; i < len; i++) mono[i] *= inv;
+          }
+          this.port.postMessage(mono, [mono.buffer]);
+          return true;
+        }
+      }
+      registerProcessor("pcm-capture-processor", PcmCaptureProcessor);
+    `;
+
+    function encodeWavNative(chunks, sampleRate) {
+      let total = 0;
+      for (const c of chunks) total += c.length;
+      const mono = new Float32Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        mono.set(c, off);
+        off += c.length;
+      }
+      const sr = Math.round(sampleRate || 48000);
+      const dataBytes = mono.length * 2;
+      const buf = new ArrayBuffer(44 + dataBytes);
+      const v = new DataView(buf);
+      const writeStr = (o, s) => { for (let i = 0; i < s.length; i++) v.setUint8(o + i, s.charCodeAt(i)); };
+      writeStr(0, "RIFF");
+      v.setUint32(4, 36 + dataBytes, true);
+      writeStr(8, "WAVE");
+      writeStr(12, "fmt ");
+      v.setUint32(16, 16, true);
+      v.setUint16(20, 1, true);
+      v.setUint16(22, 1, true);
+      v.setUint32(24, sr, true);
+      v.setUint32(28, sr * 2, true);
+      v.setUint16(32, 2, true);
+      v.setUint16(34, 16, true);
+      writeStr(36, "data");
+      v.setUint32(40, dataBytes, true);
+      let p = 44;
+      for (let i = 0; i < mono.length; i++, p += 2) {
+        const s = Math.max(-1, Math.min(1, mono[i]));
+        v.setInt16(p, s < 0 ? s * 0x8000 : s * 0x7fff, true);
+      }
+      return new Blob([buf], { type: "audio/wav" });
+    }
+
+    let replayAudio = null;
+    let replayUrl = null;
+    let lastJsonText = "";
+
+    const LANGUAGE_FALLBACK = {
+      en: "English", hi: "Hindi", ta: "Tamil", te: "Telugu", ml: "Malayalam",
+      kn: "Kannada", bn: "Bengali", mr: "Marathi", gu: "Gujarati", pa: "Punjabi",
+      ur: "Urdu", or: "Odia", as: "Assamese", ne: "Nepali", sa: "Sanskrit",
+      sd: "Sindhi", si: "Sinhala", es: "Spanish", fr: "French", de: "German",
+      ar: "Arabic", zh: "Chinese", ja: "Japanese", ko: "Korean", pt: "Portuguese",
+      ru: "Russian", it: "Italian", id: "Indonesian", tr: "Turkish", vi: "Vietnamese",
+      th: "Thai", nl: "Dutch", pl: "Polish", sv: "Swedish", uk: "Ukrainian",
+      ms: "Malay", fa: "Persian", he: "Hebrew", iw: "Hebrew", el: "Greek",
+      cs: "Czech", ro: "Romanian", hu: "Hungarian", da: "Danish", fi: "Finnish",
+      no: "Norwegian", tl: "Tagalog", sw: "Swahili", af: "Afrikaans", am: "Amharic",
+      az: "Azerbaijani", be: "Belarusian", bg: "Bulgarian", bo: "Tibetan",
+      bs: "Bosnian", ca: "Catalan", ceb: "Cebuano", cy: "Welsh", eo: "Esperanto",
+      et: "Estonian", eu: "Basque", gl: "Galician", haw: "Hawaiian", hr: "Croatian",
+      ht: "Haitian Creole", hy: "Armenian", is: "Icelandic", jv: "Javanese",
+      jw: "Javanese", ka: "Georgian", kk: "Kazakh", km: "Khmer", la: "Latin",
+      lo: "Lao", lt: "Lithuanian", lv: "Latvian", mg: "Malagasy", mi: "Maori",
+      mk: "Macedonian", mn: "Mongolian", mt: "Maltese", my: "Burmese", nn: "Norwegian Nynorsk",
+      oc: "Occitan", ps: "Pashto", sk: "Slovak", sl: "Slovenian", sn: "Shona",
+      so: "Somali", sq: "Albanian", sr: "Serbian", su: "Sundanese", tg: "Tajik",
+      tk: "Turkmen", tt: "Tatar", uz: "Uzbek", yi: "Yiddish", yo: "Yoruba"
+    };
+
+    const langDisplay = typeof Intl !== "undefined" && Intl.DisplayNames
+      ? new Intl.DisplayNames(["en"], { type: "language" })
+      : null;
+
+    function formatLanguageName(code) {
+      if (!code || code === "unknown") return "Unknown";
+      const clean = code.toLowerCase();
+      if (LANGUAGE_FALLBACK[clean]) return LANGUAGE_FALLBACK[clean];
+      if (langDisplay) {
+        try {
+          const resolved = langDisplay.of(clean);
+          if (resolved && resolved.toLowerCase() !== clean) return resolved;
+        } catch (_) {}
+      }
+      return clean.toUpperCase();
+    }
+
+    function formatGender(val) {
+      if (!val || val === "unknown") return "Unknown";
+      return val.charAt(0).toUpperCase() + val.slice(1);
+    }
+
+    function formatAge(val) {
+      if (!val || val === "unknown") return "Unknown";
+      return `${val} yrs`;
+    }
+
+    function formatSec(sec) {
+      if (!isFinite(sec) || sec < 0) return "0:00";
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${m}:${String(s).padStart(2, "0")}`;
+    }
+
+    function formatRecTimer(ms) {
+      const totalSec = ms / 1000;
+      const m = Math.floor(totalSec / 60);
+      const s = Math.floor(totalSec % 60);
+      const tenths = Math.floor((ms % 1000) / 100);
+      return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}.${tenths}`;
+    }
+
+    function setStatus(label, mode = "") {
+      statusPill.textContent = label;
+      statusPill.className = mode ? `status-pill ${mode}` : "status-pill";
+    }
+
+    function resetBars() {
+      eqStage.classList.remove("recording", "analyzing");
+      eqBars.forEach((b) => { b.style.height = "8%"; });
+    }
+
+    function setPlayIcon(isPlaying) {
+      playIcon.innerHTML = isPlaying
+        ? '<rect x="6" y="4" width="4" height="16"></rect><rect x="14" y="4" width="4" height="16"></rect>'
+        : '<polygon points="6 3 20 12 6 21 6 3"></polygon>';
+    }
+
+    function clearReplayPreview() {
+      if (replayAudio) {
+        replayAudio.pause();
+        replayAudio = null;
+      }
+      if (replayUrl) {
+        URL.revokeObjectURL(replayUrl);
+        replayUrl = null;
+      }
+      scrubFill.style.width = "0%";
+      replayTime.textContent = "0:00 / 0:00";
+      clipName.textContent = "";
+      setPlayIcon(false);
+      replayBar.hidden = true;
+    }
+
+    function loadReplayBlob(blob, label) {
+      clearReplayPreview();
+      replayUrl = URL.createObjectURL(blob);
+      replayAudio = new Audio(replayUrl);
+      clipName.textContent = label;
+      scrubFill.style.width = "0%";
+      replayTime.textContent = "0:00 / 0:00";
+      setPlayIcon(false);
+      replayBar.hidden = false;
+
+      replayAudio.addEventListener("loadedmetadata", () => {
+        if (isFinite(replayAudio.duration)) {
+          replayTime.textContent = `0:00 / ${formatSec(replayAudio.duration)}`;
+        }
+      });
+      replayAudio.addEventListener("timeupdate", () => {
+        if (!replayAudio || !isFinite(replayAudio.duration) || replayAudio.duration <= 0) return;
+        const pct = Math.min(100, (replayAudio.currentTime / replayAudio.duration) * 100);
+        scrubFill.style.width = `${pct}%`;
+        replayTime.textContent = `${formatSec(replayAudio.currentTime)} / ${formatSec(replayAudio.duration)}`;
+      });
+      replayAudio.addEventListener("ended", () => {
+        setPlayIcon(false);
+        scrubFill.style.width = "100%";
+      });
+    }
+
+    playBtn.addEventListener("click", () => {
+      if (!replayAudio) return;
+      if (replayAudio.paused) {
+        replayAudio.play().then(() => setPlayIcon(true)).catch(() => {});
+      } else {
+        replayAudio.pause();
+        setPlayIcon(false);
+      }
+    });
+
+    scrubTrack.addEventListener("click", (e) => {
+      if (!replayAudio || !isFinite(replayAudio.duration) || replayAudio.duration <= 0) return;
+      const rect = scrubTrack.getBoundingClientRect();
+      const ratio = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
+      replayAudio.currentTime = ratio * replayAudio.duration;
+    });
+
+    function animateBar(barId, pct, fromZero = true) {
+      const el = document.getElementById(barId);
+      if (fromZero) {
+        el.style.width = "0%";
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            el.style.width = `${pct}%`;
+          });
+        });
+      } else {
+        el.style.width = `${pct}%`;
+      }
+    }
+
+    function renderResult(data, animateReset = true) {
+      resultsPanel.hidden = false;
+
+      const badge = document.getElementById("qualityBadge");
+      badge.className = `quality-wrap ${data.audio_quality}`;
+      document.getElementById("qualityText").textContent = data.audio_quality;
+      document.getElementById("latencyVal").textContent = `${data.processing_ms} ms`;
+      document.getElementById("contactShort").textContent = (data.contact_id || "").slice(0, 8);
+
+      const gPct = Math.round((data.gender.confidence || 0) * 100);
+      const gEl = document.getElementById("genderVal");
+      gEl.textContent = formatGender(data.gender.prediction);
+      gEl.classList.toggle("is-unknown", data.gender.prediction === "unknown");
+      document.getElementById("genderPct").textContent = `${gPct}%`;
+      animateBar("genderBar", gPct, animateReset);
+
+      const aPct = Math.round((data.age_bracket.confidence || 0) * 100);
+      const aEl = document.getElementById("ageVal");
+      aEl.textContent = formatAge(data.age_bracket.prediction);
+      aEl.classList.toggle("is-unknown", data.age_bracket.prediction === "unknown");
+      document.getElementById("agePct").textContent = `${aPct}%`;
+      animateBar("ageBar", aPct, animateReset);
+
+      const lPct = Math.round((data.language.confidence || 0) * 100);
+      const lEl = document.getElementById("langVal");
+      const lIso = document.getElementById("langIso");
+      const langCode = data.language.prediction;
+      lEl.textContent = formatLanguageName(langCode);
+      lEl.classList.toggle("is-unknown", !langCode || langCode === "unknown");
+      if (langCode && langCode !== "unknown") {
+        lIso.textContent = langCode.toUpperCase();
+        lIso.hidden = false;
+      } else {
+        lIso.hidden = true;
+      }
+      document.getElementById("langPct").textContent = `${lPct}%`;
+      animateBar("langBar", lPct, animateReset);
+
+      lastJsonText = JSON.stringify(data, null, 2);
+      jsonPre.textContent = lastJsonText;
+    }
+
+    const liveModeToggle = document.getElementById("liveModeToggle");
+    let liveWs = null;
+    let liveModeActive = false;
+    let livePendingFloats = [];
+    let livePendingCount = 0;
+    let liveFinalResolve = null;
+
+    function flushLivePcmChunks() {
+      if (!liveWs || liveWs.readyState !== WebSocket.OPEN || livePendingCount === 0) return;
+      const int16 = new Int16Array(livePendingCount);
+      let off = 0;
+      for (const arr of livePendingFloats) {
+        for (let i = 0; i < arr.length; i++, off++) {
+          const s = Math.max(-1, Math.min(1, arr[i]));
+          int16[off] = s < 0 ? s * 0x8000 : s * 0x7fff;
+        }
+      }
+      livePendingFloats = [];
+      livePendingCount = 0;
+      liveWs.send(int16.buffer);
+    }
+
+    async function analyzeBlob(blob, filename) {
+      loadReplayBlob(blob, filename);
+      setStatus("Analyzing...", "busy");
+      eqStage.classList.add("analyzing");
+      recordBtn.disabled = true;
+
+      try {
+        const form = new FormData();
+        form.append("audio", blob, filename);
+        const res = await fetch("/analyze", { method: "POST", body: form });
+        if (!res.ok) {
+          const msg = await res.text();
+          throw new Error(`HTTP ${res.status}: ${msg}`);
+        }
+        const data = await res.json();
+        renderResult(data, true);
+        setStatus(`Done in ${data.processing_ms} ms`);
+      } catch (err) {
+        setStatus(`Error: ${err.message}`, "rec");
+      } finally {
+        resetBars();
+        recordBtn.disabled = false;
+      }
+    }
+
+    function stopAudioMonitors() {
+      if (rafId) cancelAnimationFrame(rafId);
+      if (timerId) clearInterval(timerId);
+      rafId = null;
+      timerId = null;
+      resetBars();
+      timerText.classList.remove("live");
+      liveModeToggle.disabled = false;
+      if (workletNode) {
+        workletNode.port.onmessage = null;
+        workletNode.disconnect();
+        workletNode = null;
+      }
+      if (workletSink) {
+        workletSink.disconnect();
+        workletSink = null;
+      }
+      if (workletSource) {
+        workletSource.disconnect();
+        workletSource = null;
+      }
+      if (audioCtx) {
+        audioCtx.close().catch(() => {});
+        audioCtx = null;
+      }
+      if (activeStream) {
+        activeStream.getTracks().forEach((t) => t.stop());
+        activeStream = null;
+      }
+    }
+
+    recordBtn.addEventListener("click", async () => {
+      if (useWavCapture && activeStream) {
+        useWavCapture = false;
+        const wasLive = liveModeActive;
+        liveModeActive = false;
+        recordBtn.disabled = true;
+        recordBtnLabel.textContent = "Start Recording";
+        recordBtn.classList.remove("recording");
+        // Brief flush delay so final AudioWorklet port messages arrive before teardown.
+        await new Promise((r) => setTimeout(r, 45));
+        const blob = encodeWavNative(pcmChunks, pcmSampleRate);
+        pcmChunks = [];
+        stopAudioMonitors();
+
+        if (wasLive && liveWs) {
+          loadReplayBlob(blob, "mic_live_recording.wav");
+          flushLivePcmChunks();
+          if (liveWs.readyState === WebSocket.OPEN) {
+            setStatus("Finalizing...", "busy");
+            await new Promise((resolve) => {
+              liveFinalResolve = resolve;
+              const timer = setTimeout(resolve, 2500);
+              const origResolve = liveFinalResolve;
+              liveFinalResolve = (val) => { clearTimeout(timer); origResolve(val); };
+              liveWs.send(JSON.stringify({ type: "stop" }));
+            });
+          }
+          try { liveWs.close(); } catch (_) {}
+          liveWs = null;
+          liveFinalResolve = null;
+          recordBtn.disabled = false;
+          return;
+        }
+
+        analyzeBlob(blob, "mic_recording.wav");
+        return;
+      }
+
+      if (mediaRecorder && mediaRecorder.state === "recording") {
+        mediaRecorder.stop();
+        recordBtnLabel.textContent = "Start Recording";
+        recordBtn.classList.remove("recording");
+        return;
+      }
+
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setStatus("Mic unavailable", "rec");
+        return;
+      }
+
+      // Clear previous voice preview, uploaded file badge, and stale results when starting a new recording.
+      clearReplayPreview();
+      resultsPanel.hidden = true;
+      lastJsonText = "";
+      jsonPre.textContent = "";
+      fileChip.hidden = true;
+      fileChip.textContent = "";
+
+      try {
+        activeStream = await navigator.mediaDevices.getUserMedia({
+          audio: {
+            echoCancellation: { ideal: false },
+            noiseSuppression: { ideal: false },
+            autoGainControl: { ideal: false },
+            channelCount: { ideal: 1 },
+          },
+        });
+        audioCtx = new AudioContext();
+        if (audioCtx.state === "suspended") {
+          await audioCtx.resume();
+        }
+        pcmSampleRate = audioCtx.sampleRate || 48000;
+        const src = audioCtx.createMediaStreamSource(activeStream);
+        const analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 128;
+        analyser.smoothingTimeConstant = 0.72;
+        src.connect(analyser);
+
+        if (audioCtx.audioWorklet && typeof AudioWorkletNode === "function") {
+          useWavCapture = true;
+          pcmChunks = [];
+          livePendingFloats = [];
+          livePendingCount = 0;
+          liveModeActive = Boolean(liveModeToggle.checked);
+          liveModeToggle.disabled = true;
+
+          if (liveModeActive) {
+            const wsProto = location.protocol === "https:" ? "wss:" : "ws:";
+            liveWs = new WebSocket(`${wsProto}//${location.host}/ws/analyze`);
+            liveWs.onopen = () => {
+              if (liveWs && liveWs.readyState === WebSocket.OPEN) {
+                liveWs.send(JSON.stringify({ type: "init", sample_rate: pcmSampleRate }));
+                flushLivePcmChunks();
+              }
+            };
+            liveWs.onmessage = (ev) => {
+              try {
+                const data = JSON.parse(ev.data);
+                renderResult(data, false);
+                if (data.is_final) {
+                  setStatus(`Done in ${data.processing_ms} ms`);
+                  if (liveFinalResolve) liveFinalResolve(data);
+                } else {
+                  setStatus(`Live · ${data.processing_ms} ms`, "rec");
+                }
+              } catch (_) {}
+            };
+            liveWs.onerror = () => {
+              if (liveFinalResolve) liveFinalResolve(null);
+            };
+            liveWs.onclose = () => {
+              if (liveFinalResolve) liveFinalResolve(null);
+            };
+          }
+
+          const workletBlob = new Blob([WORKLET_CODE], { type: "application/javascript" });
+          const workletUrl = URL.createObjectURL(workletBlob);
+          try {
+            await audioCtx.audioWorklet.addModule(workletUrl);
+          } finally {
+            URL.revokeObjectURL(workletUrl);
+          }
+          workletSource = src;
+          workletNode = new AudioWorkletNode(audioCtx, "pcm-capture-processor", {
+            numberOfInputs: 1,
+            numberOfOutputs: 1,
+            channelCount: 1,
+          });
+          const liveBatchSamples = Math.round(pcmSampleRate * 0.25);
+          workletNode.port.onmessage = (ev) => {
+            if (ev.data && ev.data.length) {
+              pcmChunks.push(ev.data);
+              if (liveModeActive) {
+                livePendingFloats.push(ev.data);
+                livePendingCount += ev.data.length;
+                if (livePendingCount >= liveBatchSamples) {
+                  flushLivePcmChunks();
+                }
+              }
+            }
+          };
+          workletSink = audioCtx.createGain();
+          workletSink.gain.value = 0;
+          src.connect(workletNode);
+          workletNode.connect(workletSink);
+          workletSink.connect(audioCtx.destination);
+        } else {
+          useWavCapture = false;
+          const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
+            ? "audio/webm;codecs=opus"
+            : (MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "");
+          const recOpts = mime
+            ? { mimeType: mime, audioBitsPerSecond: 128000 }
+            : { audioBitsPerSecond: 128000 };
+          mediaRecorder = new MediaRecorder(activeStream, recOpts);
+          recordedChunks = [];
+          mediaRecorder.ondataavailable = (e) => {
+            if (e.data && e.data.size > 0) recordedChunks.push(e.data);
+          };
+          mediaRecorder.onstop = () => {
+            const type = mediaRecorder.mimeType || "audio/webm";
+            const blob = new Blob(recordedChunks, { type });
+            stopAudioMonitors();
+            analyzeBlob(blob, "mic_recording.webm");
+          };
+          mediaRecorder.start();
+        }
+
+        const freqBuf = new Uint8Array(analyser.frequencyBinCount);
+        eqStage.classList.add("recording");
+        const drawBars = () => {
+          analyser.getByteFrequencyData(freqBuf);
+          const usable = Math.min(freqBuf.length, 44);
+          for (let i = 0; i < BAR_COUNT; i++) {
+            const idx = Math.floor((i / BAR_COUNT) * usable);
+            const val = freqBuf[idx] / 255;
+            const pct = Math.max(8, Math.min(100, Math.round(val * 115)));
+            eqBars[i].style.height = `${pct}%`;
+          }
+          rafId = requestAnimationFrame(drawBars);
+        };
+        drawBars();
+
+        startedAt = performance.now();
+        timerText.classList.add("live");
+        timerId = setInterval(() => {
+          timerText.textContent = formatRecTimer(performance.now() - startedAt);
+        }, 80);
+
+        recordBtnLabel.textContent = "Stop & Analyze";
+        recordBtn.classList.add("recording");
+        setStatus("Recording...", "rec");
+      } catch (err) {
+        useWavCapture = false;
+        stopAudioMonitors();
+        setStatus(`Mic error: ${err.message}`, "rec");
+      }
+    });
+
+    function handleSelectedFile(file) {
+      if (!file) return;
+      timerText.textContent = "00:00.0";
+      const kb = file.size >= 1024 * 1024
+        ? `${(file.size / (1024 * 1024)).toFixed(2)} MB`
+        : `${Math.max(1, Math.round(file.size / 1024))} KB`;
+      fileChip.textContent = `${file.name} (${kb})`;
+      fileChip.hidden = false;
+      analyzeBlob(file, file.name);
+    }
+
+    fileInput.addEventListener("change", (e) => {
+      const file = e.target.files && e.target.files[0];
+      handleSelectedFile(file);
+      fileInput.value = "";
+    });
+
+    ["dragenter", "dragover"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.add("drag-over");
+      });
+    });
+
+    ["dragleave", "drop"].forEach((evt) => {
+      dropzone.addEventListener(evt, (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        dropzone.classList.remove("drag-over");
+      });
+    });
+
+    dropzone.addEventListener("drop", (e) => {
+      const file = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+      handleSelectedFile(file);
+    });
+
+    jsonToggle.addEventListener("click", () => {
+      const expanded = jsonToggle.getAttribute("aria-expanded") === "true";
+      jsonToggle.setAttribute("aria-expanded", String(!expanded));
+      jsonPre.hidden = expanded;
+      copyJsonBtn.hidden = expanded;
+    });
+
+    copyJsonBtn.addEventListener("click", async () => {
+      if (!lastJsonText || !navigator.clipboard) return;
+      try {
+        await navigator.clipboard.writeText(lastJsonText);
+        copyJsonBtn.textContent = "Copied";
+        setTimeout(() => { copyJsonBtn.textContent = "Copy JSON"; }, 1400);
+      } catch (_) {}
+    });
+  </script>
+</body>
+</html>
